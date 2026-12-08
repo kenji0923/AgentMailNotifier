@@ -160,7 +160,7 @@ $amLine = ssh.exe kshu@192.168.1.5 'grep -m1 ^HTTP_BEARER_TOKEN= /home/FanLabAdm
 if ($LASTEXITCODE -ne 0) { throw 'SSH could not read the Agent Mail token file.' }
 ```
 
-**SMB alternative for the `FanLabAdmin` Samba login.** The host's `[homes]` share has `valid users = %S %D%w%S`, which restricts a home share to its matching Samba username. The `kshu` login can use SSH with its Unix group membership. To read `\\192.168.1.5\FanLabAdmin` over SMB, your workstation must be able to reach the share and authenticate as `FanLabAdmin` with working Samba credentials. `\\192.168.1.5\LaserLabData2` maps to `/mnt/LaserLabData2` and contains a different directory tree. If you have the matching SMB login, use this block **in place of the SSH block**. [Samba home shares](https://www.samba.org/samba/docs/current/man-html/smb.conf.5.html)
+To use SMB, connect to `\\192.168.1.5\FanLabAdmin` as `FanLabAdmin`.
 
 ```powershell
 net use \\192.168.1.5\FanLabAdmin /user:FanLabAdmin *
