@@ -1,0 +1,5 @@
+{
+  "name": "agent-mail-notifier",
+  "version": "0.1.0",
+  "description": "Agent Mail の新着を送信者と概要付きでこのセッションに届けます。"
+}
