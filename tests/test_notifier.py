@@ -18,7 +18,7 @@ class Inbox:
         self.events_by_cursor = []
         self.rows = {}
 
-    def add(self, id, cursor, subject='件名'):
+    def add(self, id, cursor, subject='Test subject'):
         self.events_by_cursor.append({'message_id': id, 'cursor': cursor})
         self.rows[id] = {'id': id, 'from': 'SnowyOak', 'subject': subject}
 
@@ -60,13 +60,14 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(self.store.get('cursor'), 12)
         self.client.deliver.assert_not_called()
         del self.mail.rows[900]
-        self.mail.add(15, 13, '概要A')
-        self.mail.add(16, 18, '概要B')
+        self.mail.add(15, 13, 'Build passed')
+        self.mail.add(16, 18, 'Ready for review')
         self.client.target.return_value = (True, '')
         self.cycle()
         self.cycle()
         self.client.deliver.assert_called_once()
-        self.assertEqual(self.client.deliver.call_args.args[1], '[Agent Mail #15] SnowyOak → 概要A\n[Agent Mail #16] SnowyOak → 概要B')
+        self.assertEqual(self.client.deliver.call_args.args[1],
+                         '[Agent Mail #15] SnowyOak → Build passed\n[Agent Mail #16] SnowyOak → Ready for review')
         self.assertEqual(self.store.ids('pending'), [])
 
     def test_read_during_preview(self):
@@ -125,12 +126,17 @@ class ProtocolTests(unittest.TestCase):
                     bearer_token()
 
     def test_summary_replies_controls_and_sse(self):
-        self.assertEqual(summary('\n 概要： 実装完了\n詳細', 'Re: 古い件名'), '実装完了')
-        self.assertEqual(summary('ordinary body', '\x1b[31m件名\x1b[0m\n続き'), '件名 続き')
+        self.assertEqual(summary('\n Summary: Build passed\nDetails', 'Re: Original subject'), 'Build passed')
+        self.assertEqual(summary('ordinary body', '\x1b[31mBuild\x1b[0m\nreport'), 'Build report')
+        self.assertEqual(summary('ordinary body', ''), '(no subject)')
         self.assertEqual(len(summary('Summary: ' + 'x' * 200, '')), 160)
         stream = io.BytesIO(b': heartbeat\n\ndata: {"method":"ping"}\n\nevent: message\ndata: {"id":2,\ndata: "result":{}}\n\n')
         self.assertEqual(sse_reply(stream, 2), {'id': 2, 'result': {}})
         self.assertNotIn('\n', format_notice([{'id': 3, 'from': 'x\ny', 'summary': 'preview'}]))
+
+    def test_summary_from_an_older_message(self):
+        legacy_header = '\u6982\u8981\uff1a'
+        self.assertEqual(summary(f'{legacy_header} Build passed', 'Re: Original subject'), 'Build passed')
 
     def test_truncated_unread_page_retains_unknown_ids(self):
         mail = Mailbox('http://localhost/mcp/', 'p', 'a')
@@ -160,10 +166,13 @@ class ProtocolTests(unittest.TestCase):
         client = OpenCode('ses_example', '')
         client.run = Mock(side_effect=[{'data': {'id': 'ses_example'}}, {'data': {'id': 'msg_key'}}])
         target, _ = client.target()
-        client.deliver(target, 'sender → summary', 'key')
+        first = '[Agent Mail #7] SnowyOak → Build passed'
+        second = '[Agent Mail #8] AmberRiver → Ready for review'
+        client.deliver(target, first + '\n' + second, 'key')
         operation, body = client.run.call_args.args
         self.assertEqual(operation, 'session.synthetic')
-        self.assertEqual(body, dict(id='msg_key', text='sender → summary', description='sender → summary', delivery='steer', resume=True))
+        self.assertEqual(body, dict(id='msg_key', text=first + '\n' + second,
+                                    description=first + '  /  ' + second, delivery='steer', resume=True))
 
 
 if __name__ == '__main__':

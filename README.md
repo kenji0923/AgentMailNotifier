@@ -1,25 +1,27 @@
 # Agent Mail Notifier
 
-作業中の Codex、Claude Code、OpenCode に、Agent Mail の送信者と一行の概要を届けます。たとえば `[Agent Mail #42] SnowyOak → 接続試験が完了しました。ログを確認してください。` と表示します。新着がない間はチャットもモデルも呼び出しません。
+Receive Agent Mail in your Codex, Claude Code, or OpenCode chat while you work. Each notification shows the sender and a one-line summary. Empty polls are silent and use no model calls.
 
-| クライアント | 新着の届け方 | 監視の確認 |
+> [Agent Mail #42] SnowyOak → Please confirm receipt of the Windows connection test.
+
+| Client | How new mail reaches the chat | How to check the watcher |
 | --- | --- | --- |
-| Codex | 作業中は `turn/steer` で実行中のターンにまとめて渡し、アイドル時は `turn/start`。承認・入力待ちは保留し、配信直前に既読を再確認 | `status --client codex` |
-| Claude Code | プラグインの常駐モニターが新着のときだけ標準出力に書き込む。セッションを通して動き、定期再アームの投稿は発生しない | `status --client claude`。モニタープロセスは `/tasks` にも表示 |
-| OpenCode 2 | `session.synthetic` でチャットに送信者・概要を表示。`delivery: steer` を使い、待機中のセッションも起こす | `status --client opencode` |
+| Codex | Uses `turn/steer` to deliver a batch to the active turn and `turn/start` when idle. Holds mail while the session awaits approval or input and checks that it is still unread just before delivery. | `status --client codex` |
+| Claude Code | A single plugin monitor stays armed for the session and writes to stdout only when new mail arrives. | `status --client claude`, or `/tasks` to see the monitor process |
+| OpenCode 2 | Uses `session.synthetic` with `delivery: steer` to show the sender and summary in the chat. New mail also wakes an idle session. | `status --client opencode` |
 
-動作対象は Agent Mail Rust の `fetch_inbox_events`、`fetch_inbox(mark_read=false)` とメッセージリソースを提供するサーバー。開発時に確認した CLI は Codex 0.174.0、Claude Code 2.1.334、OpenCode 2.1.4 です。[Agent Mail Rust](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) · [Codex App Server](https://developers.openai.com/codex/app-server) · [Claude Code のプラグインモニター](https://code.claude.com/docs/en/plugins/components#monitors) · [OpenCode の Session API](https://opencode.ai/docs/build/api/#session)
+The watcher needs an Agent Mail Rust server that provides `fetch_inbox_events`, `fetch_inbox` with `mark_read=false`, and individual message resources. Tested CLI versions are Codex 0.174.0, Claude Code 2.1.334, and OpenCode 2.1.4. [Agent Mail Rust](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) · [Codex App Server](https://developers.openai.com/codex/app-server) · [Claude Code plugin monitors](https://code.claude.com/docs/en/plugins/components#monitors) · [OpenCode Session API](https://opencode.ai/docs/build/api/#session)
 
-## 初回の準備
+## Setup
 
-Python 3.9 以降が必要です。Codex で使う Python には `websockets` 14.2 以降も必要です。仮想環境を使う場合は、クライアントとそのツールシェルを同じ環境から起動してください。Claude Code のプラグインは `python`、OpenCode は `opencode`（Windows は `opencode.exe`）を `PATH` から起動します。
+Install Python 3.9 or later. For Codex, install `websockets` 14.2 or later in the Python environment that runs the watcher. If you use a virtual environment, launch the client and its tool shell from that environment. The Claude Code plugin looks for `python` on `PATH`. The OpenCode adapter looks for `opencode` (`opencode.exe` on Windows).
 
-リポジトリのルートで次を実行すると、Codex と OpenCode の両方がユーザースキルを見つけられます。Bash はリンクを作成し、PowerShell の例はディレクトリをコピーします。コピーした場合は更新時にもコピーしてください。別の受信ユーザーにはそのユーザーで実行します。[Codex スキル](https://developers.openai.com/codex/skills) · [OpenCode スキル](https://opencode.ai/docs/skills)
+Run the following commands from the repository root for each user who will receive mail. Codex and OpenCode both discover the skill in `~/.agents/skills`. The Bash example links the skill to this checkout. The PowerShell example copies it, so repeat the copy after updating the checkout. [Codex skills](https://developers.openai.com/codex/skills) · [OpenCode skills](https://opencode.ai/docs/skills)
 
 **Bash**
 
 ```bash
-python3 -m pip install 'websockets>=14.2,<17'  # Codex 用。導入済みなら不要
+python3 -m pip install 'websockets>=14.2,<17'  # Only needed for Codex
 mkdir -p "$HOME/.agents/skills"
 ln -s "$PWD/skills/agent-mail-notifier" "$HOME/.agents/skills/"
 export AGENT_MAIL_URL='http://192.168.1.5:8765/mcp/'
@@ -28,50 +30,56 @@ export AGENT_MAIL_URL='http://192.168.1.5:8765/mcp/'
 **PowerShell**
 
 ```powershell
-py -3 -m pip install 'websockets>=14.2,<17'  # Codex 用
+py -3 -m pip install 'websockets>=14.2,<17'  # Only needed for Codex
 $skills = Join-Path $HOME '.agents/skills'
 New-Item -ItemType Directory -Force $skills | Out-Null
 Copy-Item ./skills/agent-mail-notifier $skills -Recurse -Force
 $env:AGENT_MAIL_URL = 'http://192.168.1.5:8765/mcp/'
 ```
 
-どちらも `HTTP_BEARER_TOKEN` は設定済みのプロセス環境から読みます。MCP のクライアント設定にだけ登録した値は、別プロセスの監視スクリプトには引き継がれません。Windows のユーザー環境に登録済みなら、起動元で `$env:HTTP_BEARER_TOKEN = [Environment]::GetEnvironmentVariable('HTTP_BEARER_TOKEN', 'User')` とすると、そのシェルから起動するアプリに渡せます。
-
-Linux で既存の Quadlet 用ファイルを使う場合は、起動元で `export AGENT_MAIL_TOKEN_FILE=/home/FanLabAdmin/.config/containers/systemd/agent-mail.env` と指定できます。実行ユーザーにそのファイルの読み取り権限があれば、監視プロセスは `HTTP_BEARER_TOKEN` が環境にないときだけ、ファイル内の同名の値を読みます。
-
-**Claude Code** はリポジトリをプラグインとして読み込みます。Bash、PowerShell ともに、リポジトリのルートで `claude --plugin-dir .` を実行します。他の作業ディレクトリからは `.` をこのリポジトリの絶対パスに置き換えてください。通常の対話モードでワークスペースを信頼するとモニターが待機し、チャットから `start` を実行するとそのセッションの受信箱に接続します。
-
-**Codex** は既定で Linux/macOS のローカル app-server 制御ソケットを使います。Windows ネイティブ、または独立した app-server を使う場合は、同じマシンの端末を二つ使います。ツールシェルは端末 A の app-server が起動するので、Agent Mail の URL と認証情報も端末 A に設定してください。既に接続済みの WebSocket サーバーがあればその URL を使えます。認証付きの app-server は `AGENT_MAIL_CODEX_WS_TOKEN` にその認証トークンを渡し、TUI にも `--remote-auth-token-env AGENT_MAIL_CODEX_WS_TOKEN` を指定します。
+The watcher reads `HTTP_BEARER_TOKEN` from its process environment. If you configured the token only in the MCP client, also make it available to the watcher. To load a token already saved in the Windows user environment, run the following command in the PowerShell session that launches the client.
 
 ```powershell
-# 端末 A
+$env:HTTP_BEARER_TOKEN = [Environment]::GetEnvironmentVariable('HTTP_BEARER_TOKEN', 'User')
+```
+
+On Linux, you can reuse the Quadlet environment file with `export AGENT_MAIL_TOKEN_FILE=/home/FanLabAdmin/.config/containers/systemd/agent-mail.env`. When `HTTP_BEARER_TOKEN` is absent from the environment, the watcher reads that setting from the file. The user running the watcher needs read access.
+
+**Claude Code** loads this repository as a plugin. Run `claude --plugin-dir .` from the repository root in Bash or PowerShell. From another working directory, use the absolute path to the checkout. Once you trust the workspace in an interactive session, the monitor is ready. Running `start` from the chat connects it to that session's inbox.
+
+**Codex** uses the local app-server control socket on Linux and macOS by default. On native Windows, or when running a separate app-server, open two terminals on the same machine. Set the Agent Mail URL and credentials in terminal A because the app-server launches the tool shell there. If your TUI already uses a WebSocket server, use its URL. For an authenticated app-server, set `AGENT_MAIL_CODEX_WS_TOKEN` for the watcher and pass `--remote-auth-token-env AGENT_MAIL_CODEX_WS_TOKEN` to the TUI with that token in its environment.
+
+```powershell
+# Terminal A
 $env:AGENT_MAIL_CODEX_WS = 'ws://127.0.0.1:47123'
 codex app-server --listen $env:AGENT_MAIL_CODEX_WS
-# 端末 B
+# Terminal B
 codex --remote ws://127.0.0.1:47123
 ```
 
 ```bash
-# 端末 A
+# Terminal A
 export AGENT_MAIL_CODEX_WS='ws://127.0.0.1:47123'
 codex app-server --listen "$AGENT_MAIL_CODEX_WS"
-# 端末 B
+# Terminal B
 codex --remote ws://127.0.0.1:47123
 ```
 
-**OpenCode** は標準のローカルサービスを使います。特定のサーバーに接続した TUI では、その URL を `AGENT_MAIL_OPENCODE_SERVER` または `start --opencode-server URL` で合わせます。パスワード付きサーバーには、OpenCode CLI が読む `OPENCODE_PASSWORD` も監視プロセスに引き継ぎます。
+**OpenCode** uses its default local service. If your TUI connects to a specific server, set `AGENT_MAIL_OPENCODE_SERVER` or pass `--opencode-server URL` to `start`. For a password-protected server, make `OPENCODE_PASSWORD` available to the watcher so the OpenCode CLI can authenticate.
 
-## チャットから使う
+## Use the watcher from chat
 
-準備後、対象クライアントのチャットで次のように依頼できます。受信名はセッションごとに一つ、プロジェクトキーは通信する相手と同じ値を使います。
+Give each session its own registered Agent Mail name and use the same project key as the people or agents exchanging mail.
 
-> agent-mail-notifier を使って、`/tmp/agent-mail-kshu-connection-test` の `AmberRiver` として監視を開始して。新着は送信者と概要を表示して。
+> Use agent-mail-notifier to watch `/tmp/agent-mail-kshu-connection-test` as `AmberRiver`. Show the sender and summary when new mail arrives.
 
-`/tmp/agent-mail-kshu-connection-test` はこの例で全員が共有する **Agent Mail 上のプロジェクトキー**です。Windows に同名のディレクトリを作る必要はありません。`AmberRiver` は例の受信名です。別のセッションではそのセッションに登録した名前を指定します。「待受状態を確認して」「待受を停止して」でも操作できます。送信側の例と既読・受領確認の手順は [スキル](skills/agent-mail-notifier/SKILL.md) にあります。
+`/tmp/agent-mail-kshu-connection-test` is the shared **Agent Mail project key** in this example. Use that same string on Windows regardless of the local directory. Replace `AmberRiver` with the name registered to your session. You can also ask "Check the watcher status" or "Stop the watcher."
 
-## シェルから操作する
+When sending mail, start the first nonblank line of the body with `Summary:` and write the preview in English. The watcher shows that text in the recipient's chat and uses the subject if the summary line is missing. The skill includes a complete send example and explains how to mark a message as read or acknowledge it. [Agent Mail Notifier skill](skills/agent-mail-notifier/SKILL.md)
 
-リポジトリのルートでの例です。`codex` を `claude` または `opencode` に替えると、どちらのシェルからも同じ操作を実行できます。
+## Use the watcher from a shell
+
+Run these examples from the repository root. Replace `codex` with `claude` or `opencode` to target another client from either shell.
 
 ```bash
 watcher=./skills/agent-mail-notifier/scripts/agent-mail.sh
@@ -87,19 +95,21 @@ $watcher = './skills/agent-mail-notifier/scripts/agent-mail.ps1'
 & $watcher stop --client codex
 ```
 
-ツールシェル内では `CODEX_THREAD_ID`、`CLAUDE_CODE_SESSION_ID`、`OPENCODE_SESSION_ID` から対象を決めます。別端末で実行するときは各コマンドに `--session ID` を追加します。`--url URL` は `AGENT_MAIL_URL` より優先します。両方省略したときの接続先は `http://127.0.0.1:8765/mcp/` です。標準の監視間隔は5秒で、`start --interval 2` のように変更できます。`watching` は監視中、`waiting` はクライアントや未読照会待ち、`reconnecting` は通信の再試行中です。`last_poll` はサーバーへの最終成功時刻（UTC）です。
+Inside a tool shell, the watcher takes the session ID from `CODEX_THREAD_ID`, `CLAUDE_CODE_SESSION_ID`, or `OPENCODE_SESSION_ID`. From a separate terminal, add `--session ID` to each command. `--url URL` takes precedence over `AGENT_MAIL_URL`. If you omit both, the watcher uses `http://127.0.0.1:8765/mcp/`. The default polling interval is five seconds. Use `start --interval 2` to poll every two seconds.
 
-初回開始はサーバーの現在位置から、同じセッション・受信名の再開は保存済みカーソルから読みます。イベントと処理位置を同じ SQLite トランザクションに保存します。状態の保存先は Linux/macOS が `${XDG_STATE_HOME:-$HOME/.local/state}/agent-mail-notifier`、Windows が `%LOCALAPPDATA%\AgentMailNotifier` です。`AGENT_MAIL_NOTIFIER_STATE` でも指定できます。トークンと本文は保存しません。
+`watching` means the watcher is active. `waiting` means delivery is waiting on the client or an unread check. `reconnecting` means the watcher is retrying a connection. `last_poll` shows the time of the last successful server poll in UTC.
 
-Codex と OpenCode のワーカーは端末から独立して動くため、受信を終えるときは `stop` を実行してください。Claude のモニターはセッション終了に伴って終了します。停止中の未配信分は次の開始時に再確認します。セッションが本文を読んだときに `mark_message_read` を実行すると、その ID は未送信の通知から外れます。サーバー照会の直後に別のプロセスが同じメールを読む場合には、通知と既読がほぼ同時になることがあります。
+The first start watches from the server's current position. The same session and recipient resume from the saved cursor. SQLite stores pending message IDs and the cursor in one transaction. State lives in `${XDG_STATE_HOME:-$HOME/.local/state}/agent-mail-notifier` on Linux and macOS, and `%LOCALAPPDATA%\AgentMailNotifier` on Windows. Set `AGENT_MAIL_NOTIFIER_STATE` to choose another directory. The watcher keeps tokens and message bodies out of the state database.
 
-### 途中で止まったとき
+Codex and OpenCode workers keep running after their launching shell exits. Run `stop` when you finish receiving mail. The Claude Code monitor exits with the session. On restart, the watcher checks pending mail again. Calling `mark_message_read` after reading a message removes it from consideration for delivery. A notification can still arrive if another process marks the message as read immediately after the final unread check.
 
-- `waiting-for-Claude-plugin` はそのセッションに常駐モニターがいない状態です。`claude --plugin-dir <リポジトリ>` で開始した対話セッションで `/tasks` を確認します。
-- `worker-offline` はワーカーが停止した状態です。同じ引数で `start` すると保存位置から再開します。`reconnecting` の `MCP HTTP 401` は、そのプロセスが使うトークンを確認してください。
-- 配信要求を出した後、応答を受け取る前に通信やプロセスが切れると、`status` に `delivery unconfirmed` と ID が出ます。この場合の自動再送は保留します。チャットに表示済みなら `resolve --client codex --id 42 --outcome displayed`、届いていなければ `--outcome retry` を実行します。
-- サーバーが保持期間切れの `CURSOR_EXPIRED` や復元後の `CURSOR_AHEAD` を返した場合は、Agent Mail の受信箱を確認してから明示的に `start ... --from-now` で現在位置に合わせます。未読が1000件以上あると古い ID の既読判定は保留になります。該当する受信箱を読んで件数が減ると処理を続けます。
+### Troubleshooting
 
-## テスト
+- `waiting-for-Claude-plugin` means the monitor has not started in this session. Launch an interactive session with `claude --plugin-dir <repository-path>` and check `/tasks`.
+- `worker-offline` means the worker has stopped. Run `start` with the same arguments to resume from the saved position. If `reconnecting` shows `MCP HTTP 401`, check the token available to the watcher process.
+- `delivery unconfirmed` means the watcher sent a request and lost the response. It holds the listed IDs for review. If message 42 is visible in the chat, run `resolve --client codex --id 42 --outcome displayed`. If it is missing, use `--outcome retry`.
+- `CURSOR_EXPIRED` means the saved position is older than the server's retained history. `CURSOR_AHEAD` can occur after a server restore. Check the inbox before using `start ... --from-now` to reset to the current position. When the inbox contains at least 1,000 unread messages, the server may omit older IDs from its unread results. The watcher holds those IDs until it can confirm their state as the unread count drops.
 
-`python3 -m unittest discover -s tests -v` で、送信者・概要の整形、既読の競合、二重起動、停止・再開、ループバックでの配信を検証できます。両方のシェルをテストするには Bash と PowerShell を PATH に置くか、PowerShell の実行パスを `PWSH` に指定します。
+## Tests
+
+Run `python3 -m unittest discover -s tests -v` to check preview formatting, concurrent reads, duplicate worker prevention, stop and resume, and loopback delivery. To exercise both shells, make Bash and PowerShell available on `PATH`, or set `PWSH` to the PowerShell executable.

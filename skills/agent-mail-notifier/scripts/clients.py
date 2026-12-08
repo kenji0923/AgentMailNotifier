@@ -98,7 +98,7 @@ class Claude:
 
     def deliver(self, target, text, batch_id):
         # Claude splits monitor stdout on newlines. One write is one short batch.
-        sys.stdout.buffer.write((text.replace('\n', '  ／  ') + '\n').encode('utf-8'))
+        sys.stdout.buffer.write((text.replace('\n', '  /  ') + '\n').encode('utf-8'))
         sys.stdout.buffer.flush()
 
 
@@ -147,7 +147,7 @@ class OpenCode:
     def deliver(self, target, text, batch_id):
         message_id = 'msg_' + batch_id.replace('-', '')
         result = self.run('session.synthetic', {'id': message_id, 'text': text,
-                                                'description': text.replace('\n', '  ／  '),
+                                                'description': text.replace('\n', '  /  '),
                                                 'delivery': 'steer', 'resume': True})
         item = result.get('data', result)
         if item.get('id') != message_id:

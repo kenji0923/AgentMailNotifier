@@ -157,14 +157,14 @@ class WireTests(unittest.TestCase):
         self.assertIn('waiting', cli('start', *args))
         self.addCleanup(cli, 'stop')
         self.server.add(240, 'stale', 'already read')
-        self.server.add(311, 'Re: previous subject', '概要: 作業継続\nprivate details')
+        self.server.add(311, 'Re: previous subject', 'Summary: Work is in progress\nprivate details')
         wait_for(lambda: 3 in self.server.after)
         del self.server.rows[240]
         target['activeFlags'] = []
         req = calls.get(timeout=8)
         self.assertEqual(req['method'], 'turn/steer')
         self.assertEqual(req['params']['expectedTurnId'], 'current')
-        self.assertEqual(req['params']['input'][0]['text'], '[Agent Mail #311] SnowyOak → 作業継続')
+        self.assertEqual(req['params']['input'][0]['text'], '[Agent Mail #311] SnowyOak → Work is in progress')
         self.assertIn('stopped', cli('stop'))
         self.server.add(412, 'idle notice', 'body without summary')
         target['type'] = 'idle'
@@ -198,8 +198,9 @@ class WireTests(unittest.TestCase):
             return self.run_cli(shell, 'claude', verb, *extra)
         self.assertIn('watching', cli('start', '--project', PROJECT, '--agent', 'AmberRiver', '--url', self.server.url, '--interval', '1'))
         for i in (408, 409):
-            self.server.add(i, 'old subject', 'Summary: 本文の概要\nprivate details')
-        self.assertEqual(lines.get(timeout=8), '[Agent Mail #408] SnowyOak → 本文の概要  ／  [Agent Mail #409] SnowyOak → 本文の概要')
+            self.server.add(i, 'old subject', 'Summary: Sensor stable at 20 °C\nprivate details')
+        self.assertEqual(lines.get(timeout=8), '[Agent Mail #408] SnowyOak → Sensor stable at 20 °C'
+                                              '  /  [Agent Mail #409] SnowyOak → Sensor stable at 20 °C')
         wait_for(lambda: self.server.after.count(3) >= 2)
         self.assertTrue(lines.empty(), 'empty polls must not print anything')
         self.assertIn('stopped', cli('stop'))

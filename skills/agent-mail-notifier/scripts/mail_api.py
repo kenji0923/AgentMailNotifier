@@ -53,8 +53,9 @@ def one_line(value, limit):
 
 def summary(body, subject):
     line = next((line.strip() for line in (body or '').splitlines() if line.strip()), '')
-    explicit = re.match(r'^(?:概要|Summary)\s*[:：]\s*(.+)$', line, re.IGNORECASE)
-    return one_line(explicit.group(1) if explicit else subject or '（件名なし）', 160)
+    # Also recognize the Japanese header and fullwidth colon used in older mail.
+    explicit = re.match(r'^(?:Summary|\u6982\u8981)\s*[:\uff1a]\s*(.+)$', line, re.IGNORECASE)
+    return one_line(explicit.group(1) if explicit else subject or '(no subject)', 160)
 
 
 def sse_reply(stream, request_id):
