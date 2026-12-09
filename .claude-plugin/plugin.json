@@ -1,5 +1,5 @@
 {
   "name": "agent-mail-notifier",
   "version": "0.1.0",
-  "description": "Show the sender and a one-line summary of new Agent Mail messages in this session."
+  "description": "Coordinate assigned work with peers through Agent Mail. Send requests and replies, and see the sender and a one-line summary of new mail in this session."
 }

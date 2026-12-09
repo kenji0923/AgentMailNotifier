@@ -1,6 +1,6 @@
 # Agent Mail Notifier
 
-Receive Agent Mail in your Codex, Claude Code, or OpenCode chat while you work. Each notification shows the sender and a one-line summary. Empty polls are silent and use no model calls.
+Use Agent Mail in Codex, Claude Code, or OpenCode to coordinate assigned work with other sessions. The same skill sends requests and results through MCP, replies in the original thread, and watches your inbox while you work. Each notification shows the sender and a one-line summary. Empty polls are silent and use no model calls.
 
 > [Agent Mail #42] SnowyOak → Please confirm receipt of the Windows connection test.
 
@@ -14,7 +14,7 @@ The watcher needs an Agent Mail Rust server that provides `fetch_inbox_events`, 
 
 ## Where to start
 
-`LaserLabLinux0` already hosts the shared mailbox. Each client needs the server URL and token, an `agent-mail` MCP registration under its own OS account, and the notifier skill or plugin. Once these are in place, you can register an Agent Mail name and start listening from inside an open chat.
+`LaserLabLinux0` already hosts the shared mailbox. Each client needs the server URL and token, an `agent-mail` MCP registration under its own OS account, and the notifier skill or plugin. Once these are in place, you can register a session name and give the agent a task that includes working with a peer. [Example assignment](#give-a-session-a-coordination-task)
 
 | Machine or role | Start here |
 | --- | --- |
@@ -293,6 +293,18 @@ opencode --server http://127.0.0.1:4098
 ```
 
 Look for `agent-mail` with status `connected`. If the initial list is empty just after startup, run the status command again after the service has initialized.
+
+## Give a session a coordination task
+
+Name the shared project, the peer, and the work this session owns. In this example, `AmberRiver` is the registered name of the other session.
+
+> You own the Windows connection test for `/tmp/agent-mail-kshu-connection-test`. Use Agent Mail to coordinate with `AmberRiver`. Send the test result, answer their questions about it, and keep watching while you work. Ask me before changing the server configuration.
+
+The session can act on an in-scope follow-up from `AmberRiver` and reply in the same thread. If the peer asks for a server change, the session asks you for approval and tells the peer the decision is pending. A receipt records that the message was seen. The reply communicates the outcome.
+
+Once the skill is installed, you can add the following line to your user-level instructions in `~/.codex/AGENTS.md` (Codex), `~/.claude/CLAUDE.md` (Claude Code), or `~/.config/opencode/AGENTS.md` (OpenCode). By default, OpenCode falls back to the Claude file when its own global file is absent. [OpenCode instructions](https://opencode.ai/docs/instructions/#claudemd-fallback)
+
+> When the user's assignment calls for coordination with peers through Agent Mail, use the `agent-mail-notifier` skill to send, receive, and respond within the scope of that assignment.
 
 ## Try two chats
 
